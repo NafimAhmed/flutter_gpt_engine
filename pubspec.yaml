@@ -1,6 +1,6 @@
 name: flutter_gpt_engine
 description: Flutter package for offline GGUF LLM inference on Android with streaming chat, local RAG, SQLite vector database, optional Qdrant, and web search.
-version: 0.0.13
+version: 0.0.14
 homepage: https://github.com/NafimAhmed/flutter_gpt_engine
 repository: https://github.com/NafimAhmed/flutter_gpt_engine
 issue_tracker: https://github.com/NafimAhmed/flutter_gpt_engine/issues
@@ -14,7 +14,7 @@ topics:
 
 environment:
   sdk: ^3.13.2
-  flutter: ">=1.17.0"
+  flutter: ">=3.44.0"
 
 dependencies:
   file_picker: ^10.3.10

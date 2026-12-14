@@ -16,7 +16,26 @@ You build the experience. `Flutter_GPT_Engine` provides the AI engine.
 
 **Quick navigation:** [Install](#-installation) · [Load a GGUF model](#-2-let-the-user-pick-a-gguf-model) · [Streaming chat](#-5-generate-a-streaming-response) · [Offline RAG + SQLite vector database](#-optional-rag-and-vector-database-integration) · [Web search](#-how-to-enable-web-search) · [FAQ](#-frequently-asked-questions)
 
-**Platform note:** GGUF inference currently targets Android via `llama_flutter_android`. RAG/vector storage is optional, requires document text and embeddings, and does not provide a pretrained semantic embedding model.
+**Platform note:** Local GGUF inference currently requires Android 8 (API 26) or later and an ARM64 Android app process via `llama_flutter_android`. A 64-bit CPU alone is not sufficient. iOS, desktop and web are not supported for local inference. RAG/vector storage is optional, requires document text and embeddings, and does not provide a pretrained semantic embedding model.
+
+### Host app compatibility
+
+Keep local AI optional in apps that must work on a wide range of phones. Check compatibility before enabling the AI screen:
+
+```dart
+final compatibility = await LocalLlmCompatibility.check();
+if (compatibility.isSupported) {
+  // Enable the local AI feature; handle model-loading errors as usual.
+} else {
+  // Keep the rest of the app usable and show compatibility.message.
+}
+```
+
+You can also call `client.checkCompatibility()`. Constructing or disposing an unused client does not create the native controller. The model-loading APIs perform the same basic preflight check. Always catch model-loading errors: the check cannot guarantee native binary availability, sufficient RAM, or successful inference.
+
+GPU detection failures fall back to CPU when automatic GPU selection is used. Vulkan detection alone does not prove that the shipped llama.cpp binary supports GPU offloading; use `verifyGpuAcceleration()` to compare measured results, and use `LocalLlmConfig(gpuLayers: 0)` to request CPU-only execution.
+
+For Google Play, validate the **host app's final release AAB/APKs** for ABI delivery and 16 KB native library alignment. This runtime compatibility check does not change Play Store installation eligibility or guarantee that every native library in a host app is installable.
 
 ---
 

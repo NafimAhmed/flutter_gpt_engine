@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'device_context_config.dart';
 import 'device_context_models.dart';
 import 'device_context_service.dart';
+import 'local_llm_compatibility.dart';
 import 'local_llm_config.dart';
 import 'rag_models.dart';
 import 'rag_service.dart';
@@ -56,7 +57,35 @@ class LocalLlmClient extends ChangeNotifier {
 
   DeviceContextConfig get deviceContextConfig => _deviceContextService.config;
 
-  LlamaController _llama = LlamaController();
+  // Do not instantiate the platform controller just to construct a client.
+  LlamaController? _controller;
+
+  LlamaController get _llama {
+    _ensureNotDisposed();
+    return _controller ??= LlamaController();
+  }
+
+  /// Checks the platform, Android SDK and actual process ABI without loading
+  /// a model. A positive result is not proof that all native libraries load.
+  Future<LocalLlmCompatibility> checkCompatibility() =>
+      LocalLlmCompatibility.check();
+
+  Future<void> _requireCompatibility() async {
+    final compatibility = await checkCompatibility();
+    _ensureNotDisposed();
+    if (!compatibility.isSupported) {
+      throw UnsupportedError(compatibility.message);
+    }
+  }
+
+  Future<GpuInfo?> _detectGpuSafely() async {
+    try {
+      return await _llama.detectGpu();
+    } catch (error) {
+      debugPrint('Flutter_GPT_Engine: GPU detection failed: $error');
+      return null;
+    }
+  }
 
   final List<LocalLlmMessage> _messages = <LocalLlmMessage>[];
 
@@ -132,6 +161,7 @@ class LocalLlmClient extends ChangeNotifier {
     bool persist = false,
   }) async {
     _ensureNotDisposed();
+    await _requireCompatibility();
 
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
@@ -183,8 +213,14 @@ class LocalLlmClient extends ChangeNotifier {
       throw StateError('A model is already being loaded.');
     }
 
+    await _requireCompatibility();
     final file = File(modelPath);
     await _validateGgufFile(file);
+    _ensureNotDisposed();
+    // Another load may have started while compatibility or file I/O awaited.
+    if (_isLoading) {
+      throw StateError('A model is already being loaded.');
+    }
 
     _isLoading = true;
     _isLoaded = false;
@@ -194,7 +230,6 @@ class LocalLlmClient extends ChangeNotifier {
     try {
       await stop();
       await _disposeController();
-      _llama = LlamaController();
 
       // Auto-tuned settings are model-specific. Loading a different model
       // falls back to the normal configuration until it is tuned separately.
@@ -218,8 +253,10 @@ class LocalLlmClient extends ChangeNotifier {
       } else if (config.gpuLayers != null) {
         requestedGpuLayers = config.gpuLayers!;
       } else {
-        final gpu = await _llama.detectGpu();
-        requestedGpuLayers = gpu.recommendedGpuLayers;
+        final gpu = await _detectGpuSafely();
+        requestedGpuLayers = gpu != null && gpu.vulkanSupported
+            ? gpu.recommendedGpuLayers
+            : 0;
       }
 
       _status = requestedGpuLayers > 0
@@ -250,7 +287,6 @@ class LocalLlmClient extends ChangeNotifier {
         _safeNotify();
 
         await _disposeController();
-        _llama = LlamaController();
 
         await _llama.loadModel(
           modelPath: modelPath,
@@ -278,7 +314,6 @@ class LocalLlmClient extends ChangeNotifier {
       _status = 'Model load failed: $error';
 
       await _disposeController();
-      _llama = LlamaController();
 
       rethrow;
     } finally {
@@ -302,6 +337,7 @@ class LocalLlmClient extends ChangeNotifier {
     bool overwriteCachedCopy = false,
   }) async {
     _ensureNotDisposed();
+    await _requireCompatibility();
 
     final assetName = _fileName(assetPath);
 
@@ -1821,7 +1857,7 @@ ANSWER USING ONLY THE LIVE WEB DATA FOR CURRENT FACTS:
     _isSearchingRag = false;
 
     try {
-      await _llama.stop();
+      await _controller?.stop();
     } catch (_) {
       // Native stop can legitimately fail when no generation is active.
     }
@@ -1863,7 +1899,6 @@ ANSWER USING ONLY THE LIVE WEB DATA FOR CURRENT FACTS:
 
     await stop();
     await _disposeController();
-    _llama = LlamaController();
 
     _model = null;
     _lastWebSearchResult = null;
@@ -2087,7 +2122,6 @@ ANSWER USING ONLY THE LIVE WEB DATA FOR CURRENT FACTS:
     } catch (_) {}
 
     await _disposeController();
-    _llama = LlamaController();
     _isLoaded = false;
 
     await _llama.loadModel(
@@ -2445,7 +2479,7 @@ ANSWER USING ONLY THE LIVE WEB DATA FOR CURRENT FACTS:
     final originalThreads =
         _activeThreads > 0 ? _activeThreads : _resolveRequestedThreads();
     final originalGpuLayers = _activeGpuLayers;
-    final gpuInfo = await _llama.detectGpu();
+    final gpuInfo = await _detectGpuSafely();
 
     _isLoading = true;
     _status = 'Verifying CPU/GPU inference...';
@@ -2468,9 +2502,9 @@ ANSWER USING ONLY THE LIVE WEB DATA FOR CURRENT FACTS:
       );
 
       LocalLlmBenchmarkResult? gpu;
-      final recommended = gpuInfo.recommendedGpuLayers;
+      final recommended = gpuInfo?.recommendedGpuLayers ?? 0;
 
-      if (gpuInfo.vulkanSupported && recommended > 0) {
+      if (gpuInfo?.vulkanSupported == true && recommended > 0) {
         try {
           await _reloadModelForPerformance(
             currentModel,
@@ -2494,7 +2528,7 @@ ANSWER USING ONLY THE LIVE WEB DATA FOR CURRENT FACTS:
       }
 
       return LocalLlmGpuVerificationResult(
-        vulkanSupported: gpuInfo.vulkanSupported,
+        vulkanSupported: gpuInfo?.vulkanSupported ?? false,
         recommendedGpuLayers: recommended,
         cpu: cpu,
         gpu: gpu,
@@ -2603,8 +2637,11 @@ ANSWER USING ONLY THE LIVE WEB DATA FOR CURRENT FACTS:
   }
 
   Future<void> _disposeController() async {
+    final controller = _controller;
+    _controller = null;
+    if (controller == null) return;
     try {
-      await _llama.dispose();
+      await controller.dispose();
     } catch (_) {}
   }
 

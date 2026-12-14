@@ -1,3 +1,11 @@
+## 0.0.14
+
+- Added public Android SDK/process ABI compatibility checks and guarded local model loading.
+- Lazily initialize the native controller and avoid initializing it during unused-client cleanup.
+- Fall back to CPU when automatic GPU detection fails; keep CPU benchmarking available when GPU detection fails.
+- Clarified Android-only ARM64 inference, GPU limitations and host app packaging checks.
+- Updated the declared Flutter SDK floor and added compatibility regression tests.
+
 ## 0.0.13
 
 - RAG / Vector Database Integration option added.
