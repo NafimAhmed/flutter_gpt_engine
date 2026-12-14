@@ -151,7 +151,7 @@ Add the package to your Flutter project's `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  flutter_gpt_engine: ^0.0.13
+  flutter_gpt_engine: ^0.0.14
 ```
 
 Then run:
